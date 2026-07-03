@@ -1,0 +1,2 @@
+# pgz
+Postgresql Schema Visualizer
