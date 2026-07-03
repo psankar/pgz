@@ -1,0 +1,2785 @@
+<!doctype html>
+<!-- saved from url=(0034)http://192.168.0.6:8000/pgviz.html -->
+<html lang="en">
+  <head>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PostgreSQL Schema Visualizer</title>
+    <style>
+      :root {
+        --bg: #f1f5f9;
+        --pane: #ffffff;
+        --ink: #0f172a;
+        --muted: #64748b;
+        --line: #cbd5e1;
+        --toolbar: #0f172a;
+        --toolbar-ink: #e2e8f0;
+        --table: #2563eb;
+        --view: #059669;
+        --matview: #7c3aed;
+        --external: #64748b;
+        --edge: #475569;
+        --edge-hi: #ef4444;
+        --dep: #94a3b8;
+        --sel-glow: rgba(239, 68, 68, 0.35);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        font:
+          13px/1.4 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          Roboto,
+          Helvetica,
+          Arial,
+          sans-serif;
+        color: var(--ink);
+        background: var(--bg);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      /* Toolbar */
+      .toolbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        background: var(--toolbar);
+        color: var(--toolbar-ink);
+        padding: 8px 12px;
+      }
+      .toolbar .title {
+        font-weight: 700;
+        letter-spacing: 0.3px;
+        margin-right: 6px;
+      }
+      .toolbar .spacer {
+        flex: 1;
+      }
+      .toolbar .group {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 4px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.06);
+      }
+      .toolbar label {
+        color: #94a3b8;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        margin: 0 2px;
+      }
+      button,
+      select,
+      input[type="text"] {
+        font: inherit;
+      }
+      .toolbar button {
+        background: #1e293b;
+        color: #e2e8f0;
+        border: 1px solid #334155;
+        border-radius: 6px;
+        padding: 5px 9px;
+        cursor: pointer;
+      }
+      .toolbar button:hover {
+        background: #334155;
+      }
+      .toolbar button.active {
+        background: #2563eb;
+        border-color: #2563eb;
+        color: #fff;
+      }
+      .toolbar select,
+      .toolbar input[type="text"] {
+        background: #1e293b;
+        color: #e2e8f0;
+        border: 1px solid #334155;
+        border-radius: 6px;
+        padding: 5px 6px;
+      }
+
+      /* Layout */
+      .workspace {
+        flex: 1;
+        display: flex;
+        min-height: 0;
+        position: relative;
+      }
+      .pane {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+        background: var(--pane);
+      }
+      #queryPane {
+        flex: 0 0 40%;
+        border-right: 1px solid var(--line);
+      }
+      #diagramPane {
+        flex: 1 1 auto;
+      }
+      .pane-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-bottom: 1px solid var(--line);
+        background: #f8fafc;
+        font-weight: 600;
+      }
+      .pane-head .sub {
+        color: var(--muted);
+        font-weight: 400;
+        font-size: 11px;
+      }
+      .pane-head .spacer {
+        flex: 1;
+      }
+      .pane-toggle {
+        background: #e2e8f0;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 2px 9px;
+        cursor: pointer;
+        font-size: 15px;
+        line-height: 1;
+        color: #334155;
+      }
+      .pane-toggle:hover {
+        background: #cbd5e1;
+      }
+
+      /* message overlay in preview pane */
+      .diag-error {
+        position: absolute;
+        top: 12px;
+        left: 12px;
+        right: 12px;
+        z-index: 5;
+        border-radius: 8px;
+        padding: 10px 12px;
+        font-size: 12px;
+        white-space: pre-wrap;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+        font-family: ui-monospace, Menlo, monospace;
+      }
+      .diag-error b {
+        display: block;
+        margin-bottom: 4px;
+        font-family: inherit;
+      }
+      .diag-error.is-error {
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        color: #b91c1c;
+      }
+      .diag-error.is-warn {
+        background: #fffbeb;
+        border: 1px solid #fde68a;
+        color: #92400e;
+      }
+
+      /* splitter */
+      .splitter {
+        flex: 0 0 6px;
+        cursor: col-resize;
+        background: linear-gradient(var(--line), var(--line));
+        background-size: 2px 100%;
+        background-position: center;
+        background-repeat: no-repeat;
+      }
+      .splitter:hover {
+        background-color: #94a3b8;
+      }
+
+      /* modes */
+      body.mode-query #diagramPane,
+      body.mode-query .splitter {
+        display: none;
+      }
+      body.mode-query #queryPane {
+        flex: 1 1 auto;
+        border-right: none;
+      }
+      body.mode-diagram #queryPane,
+      body.mode-diagram .splitter {
+        display: none;
+      }
+      body.mode-diagram #diagramPane {
+        flex: 1 1 auto;
+      }
+
+      /* Query editor */
+      #editor {
+        flex: 1;
+        border: 0;
+        outline: 0;
+        resize: none;
+        padding: 12px;
+        font:
+          13px/1.5 ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          Consolas,
+          monospace;
+        color: #0f172a;
+        background: #fbfdff;
+        tab-size: 2;
+        white-space: pre;
+        overflow: auto;
+      }
+      #parseMsg {
+        padding: 6px 10px;
+        border-top: 1px solid var(--line);
+        font-size: 12px;
+        color: var(--muted);
+        background: #f8fafc;
+        white-space: pre-wrap;
+        max-height: 90px;
+        overflow: auto;
+      }
+      #parseMsg.err {
+        color: #b91c1c;
+        background: #fef2f2;
+      }
+
+      /* Diagram */
+      .diagram {
+        flex: 1;
+        position: relative;
+        overflow: hidden;
+        background: radial-gradient(circle, #e2e8f0 1px, transparent 1px);
+        background-size: 22px 22px;
+      }
+      .viewport {
+        position: absolute;
+        top: 0;
+        left: 0;
+        transform-origin: 0 0;
+        will-change: transform;
+      }
+      svg.edges {
+        position: absolute;
+        top: 0;
+        left: 0;
+        overflow: visible;
+      }
+      .nodes {
+        position: absolute;
+        top: 0;
+        left: 0;
+      }
+
+      /* Nodes */
+      .node {
+        position: absolute;
+        width: 220px;
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 3px;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+        cursor: pointer;
+        user-select: none;
+        transition:
+          box-shadow 0.12s,
+          opacity 0.12s;
+      }
+      .node:active {
+        cursor: grabbing;
+      }
+      .node .node-header {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 9px;
+        border-bottom: 1px solid var(--line);
+        border-radius: inherit;
+        border-bottom-left-radius: 0;
+        border-bottom-right-radius: 0;
+        font-weight: 700;
+      }
+      .node .badge {
+        font-size: 9px;
+        font-weight: 800;
+        letter-spacing: 0.5px;
+        color: #fff;
+        padding: 2px 5px;
+        border-radius: 4px;
+        white-space: nowrap;
+      }
+      .node .title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .node .cols {
+        padding: 4px 0;
+      }
+      .node .col {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 9px;
+        font-size: 12px;
+      }
+      .node .cname {
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .node .ctype {
+        color: var(--muted);
+        font-size: 11px;
+        font-family: ui-monospace, Menlo, monospace;
+      }
+      .node .fl {
+        font-size: 9px;
+        font-weight: 800;
+        padding: 1px 4px;
+        border-radius: 3px;
+        background: #e2e8f0;
+        color: #475569;
+      }
+      .node .fl.pk {
+        background: #fef3c7;
+        color: #92400e;
+      }
+      .node .fl.fk {
+        background: #dbeafe;
+        color: #1e40af;
+      }
+      .node .fl.u {
+        background: #ede9fe;
+        color: #5b21b6;
+      }
+      .node .col.col-hi {
+        background: #fef2f2;
+        box-shadow: inset 3px 0 0 var(--edge-hi);
+        border-radius: 2px;
+      }
+      .node .col.col-hi .cname {
+        color: var(--edge-hi);
+        font-weight: 700;
+      }
+      .node .note {
+        padding: 4px 9px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .node .dep {
+        padding: 2px 9px;
+        font-size: 12px;
+        color: #334155;
+      }
+      .node .dep::before {
+        content: "→ ";
+        color: var(--muted);
+      }
+
+      /* Node type shapes */
+      .type-table .node-header {
+        background: #eff6ff;
+        color: #1e3a8a;
+      }
+      .type-table .badge {
+        background: var(--table);
+      }
+      .type-table {
+        border-color: #bfdbfe;
+      }
+
+      .type-view {
+        border-radius: 11px;
+        border: 1px dashed var(--view);
+        clip-path: polygon(
+          0 0,
+          calc(100% - 15px) 0,
+          100% 15px,
+          100% 100%,
+          0 100%
+        );
+      }
+      .type-view .node-header {
+        background: #ecfdf5;
+        color: #065f46;
+        padding-right: 20px;
+      }
+      .type-view .badge {
+        background: var(--view);
+      }
+
+      .type-matview {
+        border-radius: 11px;
+        border: 1px solid var(--matview);
+        box-shadow:
+          0 0 0 3px #fff,
+          0 0 0 4px var(--matview),
+          0 2px 6px rgba(15, 23, 42, 0.15);
+      }
+      .type-matview .node-header {
+        background: #f5f3ff;
+        color: #5b21b6;
+      }
+      .type-matview .badge {
+        background: var(--matview);
+      }
+
+      .type-external {
+        border: 1px dashed var(--external);
+        background: #f8fafc;
+        opacity: 0.9;
+      }
+      .type-external .node-header {
+        background: #f1f5f9;
+        color: #475569;
+      }
+      .type-external .badge {
+        background: var(--external);
+      }
+
+      /* selection — --sc is the per-node selection color (red for the clicked table,
+     the connecting edge's color for related tables); set inline in applySelection */
+      .node.sel {
+        box-shadow:
+          0 0 0 2px var(--sc, #ef4444),
+          0 2px 10px rgba(15, 23, 42, 0.28);
+        border-color: var(--sc, #ef4444);
+      }
+      .type-matview.sel {
+        box-shadow:
+          0 0 0 3px #fff,
+          0 0 0 5px var(--sc, #ef4444);
+      }
+      /* while a selection is active, dim non-selected items AND make them non-interactive;
+     clicks on them fall through to the canvas, which clears the selection */
+      .diagram.has-sel .node:not(.sel) {
+        opacity: 0.06;
+        pointer-events: none;
+      }
+      .diagram.has-sel .edge:not(.sel) {
+        opacity: 0.05;
+        pointer-events: none;
+      }
+
+      /* edges — per-edge color via --ec, per-type dash via --ed (set inline in JS) */
+      .edge .visible {
+        fill: none;
+        stroke: var(--ec, #475569);
+        stroke-width: 1.8px;
+        stroke-dasharray: var(--ed, 0);
+      }
+      .edge .marker {
+        fill: none;
+        stroke: var(--ec, #475569);
+        stroke-width: 1.8px;
+      }
+      .edge .hit {
+        fill: none;
+        stroke: transparent;
+        stroke-width: 16px;
+        cursor: pointer;
+      }
+      .edge .lbl {
+        fill: var(--ec, #475569);
+        font-size: 11px;
+        font-weight: 700;
+        paint-order: stroke;
+        stroke: #fff;
+        stroke-width: 3px;
+        pointer-events: none;
+      }
+      /* keep each relationship's own color when selected; emphasize with weight,
+     while non-selected edges dim (see .diagram.has-sel rule above) */
+      .edge.sel .visible {
+        stroke-width: 3.2px;
+      }
+      .edge.sel .marker {
+        stroke-width: 2.6px;
+      }
+
+      /* legend */
+      .legend {
+        position: absolute;
+        right: 10px;
+        bottom: 10px;
+        background: rgba(255, 255, 255, 0.94);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 11px;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+        max-width: 230px;
+      }
+      .legend b {
+        display: block;
+        margin-bottom: 4px;
+        font-size: 11px;
+      }
+      .legend .row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 3px 0;
+        color: #334155;
+      }
+      .legend .sw {
+        width: 14px;
+        height: 14px;
+        border-radius: 3px;
+        flex: 0 0 auto;
+      }
+      .legend .sw.t {
+        background: #eff6ff;
+        border: 1px solid var(--table);
+      }
+      .legend .sw.v {
+        background: #ecfdf5;
+        border: 1px dashed var(--view);
+        border-radius: 6px;
+      }
+      .legend .sw.m {
+        background: #f5f3ff;
+        border: 1px solid var(--matview);
+        box-shadow:
+          0 0 0 1.5px #fff,
+          0 0 0 2.5px var(--matview);
+      }
+      .legend hr {
+        border: 0;
+        border-top: 1px solid var(--line);
+        margin: 6px 0;
+      }
+      .legend .foot {
+        color: var(--muted);
+        font-size: 10px;
+        margin-top: 4px;
+      }
+    </style>
+  </head>
+  <body class="mode-split">
+    <div class="toolbar">
+      <span class="title">🐘 PostgreSQL Schema Visualizer</span>
+
+      <div class="group">
+        <label>Zoom</label>
+        <button id="zoomOut">−</button>
+        <button id="zoomIn">+</button>
+        <button id="fit">Fit</button>
+      </div>
+
+      <div class="group">
+        <label>Composite FK</label>
+        <button
+          id="fkMode"
+          title="Composite (multi-column) FKs: draw one line per column pair, or a single merged line"
+        >
+          ⋔ Split
+        </button>
+      </div>
+
+      <span class="spacer"></span>
+      <span
+        class="sub"
+        id="autosaveNote"
+        style="color: #94a3b8; font-size: 11px"
+        >saved to this browser</span
+      >
+    </div>
+
+    <div class="workspace">
+      <section class="pane" id="queryPane">
+        <div class="pane-head">
+          <span>PostgreSQL DDL</span>
+          <span class="sub"
+            >CREATE TABLE / VIEW / MATERIALIZED VIEW · renders as you type</span
+          >
+          <span class="spacer"></span>
+          <button class="pane-toggle" id="qpToggle" title="Maximize query pane">
+            ◧
+          </button>
+        </div>
+        <textarea
+          id="editor"
+          spellcheck="false"
+          placeholder="Paste your CREATE TABLE / VIEW statements here…"
+        ></textarea>
+        <div id="parseMsg">
+          Parsed 7 table(s), 1 view(s), 1 materialized view(s); 5 FK
+          relationship(s) (1 composite, shown split), 1 M:N (junction)
+          relationship(s).
+        </div>
+      </section>
+
+      <div class="splitter" id="splitter"></div>
+
+      <section class="pane" id="diagramPane">
+        <div class="pane-head">
+          <span>Schema Diagram</span>
+          <span class="sub"
+            >Drag tables to re-arrange · Click a table or relationship to
+            highlight recursively · Click empty space to clear . Click on Fit
+            button in header to restore original view</span
+          >
+          <span class="spacer"></span>
+          <button
+            class="pane-toggle"
+            id="dpToggle"
+            title="Maximize diagram pane"
+          >
+            ◨
+          </button>
+        </div>
+        <div class="diagram" id="diagram" style="cursor: grabbing">
+          <div
+            class="viewport"
+            id="viewport"
+            style="transform: translate(12.6094px, 50.4674px) scale(0.684766)"
+          >
+            <svg
+              class="edges"
+              id="edges"
+              width="960"
+              height="619"
+              viewBox="0 0 960 619"
+            >
+              <g
+                class="edge kind-fk"
+                data-id="e0"
+                style="--ec: #2563eb; --ed: 0"
+              >
+                <path
+                  class="hit"
+                  d="M 337 87.5 C 301 87.5, 309 87.5, 273 87.5"
+                ></path>
+                <path
+                  class="visible"
+                  d="M 337 87.5 C 301 87.5, 309 87.5, 273 87.5"
+                ></path>
+                <path class="marker" d="M 339 79.5 L 339 95.5"></path>
+                <path class="marker" d="M 271 95.5 L 271 79.5"></path>
+                <text
+                  class="lbl"
+                  x="324"
+                  y="87.5"
+                  text-anchor="middle"
+                  dominant-baseline="middle"
+                >
+                  1
+                </text>
+              </g>
+              <g
+                class="edge kind-fk"
+                data-id="e1"
+                style="--ec: #dc2626; --ed: 7 5"
+              >
+                <path
+                  class="hit"
+                  d="M 644 108.5 C 495.4004652330949 105.13871050646065, 421.5995347669051 90.86128949353935, 273 87.5"
+                ></path>
+                <path
+                  class="visible"
+                  d="M 644 108.5 C 495.4004652330949 105.13871050646065, 421.5995347669051 90.86128949353935, 273 87.5"
+                ></path>
+                <path
+                  class="marker"
+                  d="M 644 108.5 L 660 100.5 M 644 108.5 L 660 116.5 M 644 108.5 L 660 108.5"
+                ></path>
+                <path class="marker" d="M 271 95.5 L 271 79.5"></path>
+                <text
+                  class="lbl"
+                  x="634"
+                  y="108.5"
+                  text-anchor="middle"
+                  dominant-baseline="middle"
+                >
+                  N
+                </text>
+              </g>
+              <g
+                class="edge kind-fk"
+                data-id="e2"
+                style="--ec: #059669; --ed: 0"
+              >
+                <path
+                  class="hit"
+                  d="M 583 294.5 C 659.5092021038957 253.78707829908006, 570.4907978961043 128.21292170091994, 647 87.5"
+                ></path>
+                <path
+                  class="visible"
+                  d="M 583 294.5 C 659.5092021038957 253.78707829908006, 570.4907978961043 128.21292170091994, 647 87.5"
+                ></path>
+                <path class="marker" d="M 581 302.5 L 581 286.5"></path>
+                <path class="marker" d="M 649 79.5 L 649 95.5"></path>
+                <text
+                  class="lbl"
+                  x="596"
+                  y="294.5"
+                  text-anchor="middle"
+                  dominant-baseline="middle"
+                >
+                  1
+                </text>
+              </g>
+              <g
+                class="edge kind-fk"
+                data-id="e3"
+                style="--ec: #d97706; --ed: 0"
+              >
+                <path
+                  class="hit"
+                  d="M 337 315.5 C 301.2879514147234 310.95581846282033, 308.7120485852766 299.04418153717967, 273 294.5"
+                ></path>
+                <path
+                  class="visible"
+                  d="M 337 315.5 C 301.2879514147234 310.95581846282033, 308.7120485852766 299.04418153717967, 273 294.5"
+                ></path>
+                <path class="marker" d="M 339 307.5 L 339 323.5"></path>
+                <path class="marker" d="M 271 302.5 L 271 286.5"></path>
+                <text
+                  class="lbl"
+                  x="324"
+                  y="315.5"
+                  text-anchor="middle"
+                  dominant-baseline="middle"
+                >
+                  1
+                </text>
+              </g>
+              <g
+                class="edge kind-fk composite"
+                data-id="e4"
+                style="--ec: #7c3aed; --ed: 7 5"
+              >
+                <path
+                  class="hit"
+                  d="M 276 481.5 C 439.3215117383599 450.7805630992889, 483.6784882616401 325.2194369007111, 647 294.5"
+                ></path>
+                <path
+                  class="visible"
+                  d="M 276 481.5 C 439.3215117383599 450.7805630992889, 483.6784882616401 325.2194369007111, 647 294.5"
+                ></path>
+                <path
+                  class="marker"
+                  d="M 276 481.5 L 260 489.5 M 276 481.5 L 260 473.5 M 276 481.5 L 260 481.5"
+                ></path>
+                <path class="marker" d="M 649 286.5 L 649 302.5"></path>
+                <text
+                  class="lbl"
+                  x="286"
+                  y="481.5"
+                  text-anchor="middle"
+                  dominant-baseline="middle"
+                >
+                  N
+                </text>
+                <text
+                  class="lbl"
+                  x="634"
+                  y="294.5"
+                  text-anchor="middle"
+                  dominant-baseline="middle"
+                >
+                  1
+                </text>
+              </g>
+              <g
+                class="edge kind-fk composite"
+                data-id="e5"
+                style="--ec: #7c3aed; --ed: 7 5"
+              >
+                <path
+                  class="hit"
+                  d="M 260 502.5 C 433.946782579069 471.88045019288984, 486.053217420931 346.11954980711016, 660 315.5"
+                ></path>
+                <path
+                  class="visible"
+                  d="M 260 502.5 C 433.946782579069 471.88045019288984, 486.053217420931 346.11954980711016, 660 315.5"
+                ></path>
+              </g>
+              <g
+                class="edge kind-mn"
+                data-id="e6"
+                style="--ec: #0891b2; --ed: 10 4 2 4"
+              >
+                <path
+                  class="hit"
+                  d="M 644 87.5 C 478.6074840494274 121.69057863709827, 441.3925159505726 260.30942136290173, 276 294.5"
+                ></path>
+                <path
+                  class="visible"
+                  d="M 644 87.5 C 478.6074840494274 121.69057863709827, 441.3925159505726 260.30942136290173, 276 294.5"
+                ></path>
+                <path
+                  class="marker"
+                  d="M 644 87.5 L 660 79.5 M 644 87.5 L 660 95.5 M 644 87.5 L 660 87.5"
+                ></path>
+                <path
+                  class="marker"
+                  d="M 276 294.5 L 260 302.5 M 276 294.5 L 260 286.5 M 276 294.5 L 260 294.5"
+                ></path>
+                <text
+                  class="lbl"
+                  x="634"
+                  y="87.5"
+                  text-anchor="middle"
+                  dominant-baseline="middle"
+                >
+                  M
+                </text>
+                <text
+                  class="lbl"
+                  x="286"
+                  y="294.5"
+                  text-anchor="middle"
+                  dominant-baseline="middle"
+                >
+                  N
+                </text>
+              </g>
+            </svg>
+            <div class="nodes" id="nodes">
+              <div
+                class="node type-table"
+                data-key="users"
+                style="left: 40px; top: 40px"
+              >
+                <div class="node-header" title="TABLE">
+                  <span class="title" title="users">users</span>
+                </div>
+                <div class="cols">
+                  <div class="col" data-col="id">
+                    <span class="cname">id</span
+                    ><span class="ctype">serial</span
+                    ><span class="fl pk">PK</span>
+                  </div>
+                  <div class="col" data-col="email">
+                    <span class="cname">email</span
+                    ><span class="ctype">varchar(255)</span
+                    ><span class="fl u">U</span>
+                  </div>
+                  <div class="col" data-col="full_name">
+                    <span class="cname">full_name</span
+                    ><span class="ctype">text</span>
+                  </div>
+                </div>
+              </div>
+              <div
+                class="node type-table"
+                data-key="profiles"
+                style="left: 350px; top: 40px"
+              >
+                <div class="node-header" title="TABLE">
+                  <span class="title" title="profiles">profiles</span>
+                </div>
+                <div class="cols">
+                  <div class="col" data-col="user_id">
+                    <span class="cname">user_id</span
+                    ><span class="ctype">integer</span
+                    ><span class="fl pk">PK</span><span class="fl fk">FK</span>
+                  </div>
+                  <div class="col" data-col="bio">
+                    <span class="cname">bio</span
+                    ><span class="ctype">text</span>
+                  </div>
+                  <div class="col" data-col="avatar">
+                    <span class="cname">avatar</span
+                    ><span class="ctype">text</span>
+                  </div>
+                </div>
+              </div>
+              <div
+                class="node type-table"
+                data-key="posts"
+                style="left: 660px; top: 40px"
+              >
+                <div class="node-header" title="TABLE">
+                  <span class="title" title="posts">posts</span>
+                </div>
+                <div class="cols">
+                  <div class="col" data-col="id">
+                    <span class="cname">id</span
+                    ><span class="ctype">serial</span
+                    ><span class="fl pk">PK</span>
+                  </div>
+                  <div class="col" data-col="author_id">
+                    <span class="cname">author_id</span
+                    ><span class="ctype">integer</span
+                    ><span class="fl fk">FK</span>
+                  </div>
+                  <div class="col" data-col="title">
+                    <span class="cname">title</span
+                    ><span class="ctype">text</span>
+                  </div>
+                  <div class="col" data-col="body">
+                    <span class="cname">body</span
+                    ><span class="ctype">text</span>
+                  </div>
+                  <div class="col" data-col="created_at">
+                    <span class="cname">created_at</span
+                    ><span class="ctype">timestamptz</span>
+                  </div>
+                </div>
+              </div>
+              <div
+                class="node type-table"
+                data-key="tags"
+                style="left: 40px; top: 247px"
+              >
+                <div class="node-header" title="TABLE">
+                  <span class="title" title="tags">tags</span>
+                </div>
+                <div class="cols">
+                  <div class="col" data-col="id">
+                    <span class="cname">id</span
+                    ><span class="ctype">serial</span
+                    ><span class="fl pk">PK</span>
+                  </div>
+                  <div class="col" data-col="name">
+                    <span class="cname">name</span
+                    ><span class="ctype">text</span><span class="fl u">U</span>
+                  </div>
+                </div>
+              </div>
+              <div
+                class="node type-table"
+                data-key="post_tags"
+                style="left: 350px; top: 247px"
+              >
+                <div class="node-header" title="TABLE">
+                  <span class="title" title="post_tags">post_tags</span>
+                </div>
+                <div class="cols">
+                  <div class="col" data-col="post_id">
+                    <span class="cname">post_id</span
+                    ><span class="ctype">integer</span
+                    ><span class="fl pk">PK</span><span class="fl fk">FK</span>
+                  </div>
+                  <div class="col" data-col="tag_id">
+                    <span class="cname">tag_id</span
+                    ><span class="ctype">integer</span
+                    ><span class="fl pk">PK</span><span class="fl fk">FK</span>
+                  </div>
+                </div>
+              </div>
+              <div
+                class="node type-table"
+                data-key="regions"
+                style="left: 660px; top: 247px"
+              >
+                <div class="node-header" title="TABLE">
+                  <span class="title" title="regions">regions</span>
+                </div>
+                <div class="cols">
+                  <div class="col" data-col="country_code">
+                    <span class="cname">country_code</span
+                    ><span class="ctype">char(2)</span
+                    ><span class="fl pk">PK</span>
+                  </div>
+                  <div class="col" data-col="region_code">
+                    <span class="cname">region_code</span
+                    ><span class="ctype">varchar(10)</span
+                    ><span class="fl pk">PK</span>
+                  </div>
+                  <div class="col" data-col="name">
+                    <span class="cname">name</span
+                    ><span class="ctype">text</span>
+                  </div>
+                </div>
+              </div>
+              <div
+                class="node type-table"
+                data-key="stores"
+                style="left: 40px; top: 413px"
+              >
+                <div class="node-header" title="TABLE">
+                  <span class="title" title="stores">stores</span>
+                </div>
+                <div class="cols">
+                  <div class="col" data-col="id">
+                    <span class="cname">id</span
+                    ><span class="ctype">serial</span
+                    ><span class="fl pk">PK</span>
+                  </div>
+                  <div class="col" data-col="country_code">
+                    <span class="cname">country_code</span
+                    ><span class="ctype">char(2)</span
+                    ><span class="fl fk">FK</span>
+                  </div>
+                  <div class="col" data-col="region_code">
+                    <span class="cname">region_code</span
+                    ><span class="ctype">varchar(10)</span
+                    ><span class="fl fk">FK</span>
+                  </div>
+                  <div class="col" data-col="label">
+                    <span class="cname">label</span
+                    ><span class="ctype">text</span>
+                  </div>
+                </div>
+              </div>
+              <div
+                class="node type-view"
+                data-key="active_authors"
+                style="left: 350px; top: 413px"
+              >
+                <div class="node-header" title="VIEW">
+                  <span class="title" title="active_authors"
+                    >active_authors</span
+                  >
+                </div>
+                <div class="note">derived relation</div>
+              </div>
+              <div
+                class="node type-matview"
+                data-key="post_counts"
+                style="left: 660px; top: 413px"
+              >
+                <div class="node-header" title="MAT VIEW">
+                  <span class="title" title="post_counts">post_counts</span>
+                </div>
+                <div class="note">derived relation</div>
+              </div>
+            </div>
+          </div>
+          <div class="diag-error" id="diagramError" hidden=""></div>
+          <div class="legend">
+            <b>Shapes</b>
+            <div class="row"><span class="sw t"></span> Table (rectangle)</div>
+            <div class="row">
+              <span class="sw v"></span> View (folded corner)
+            </div>
+            <div class="row">
+              <span class="sw m"></span> Materialized view (ringed)
+            </div>
+            <hr />
+            <b>Line style = relationship type</b>
+            <div class="row">
+              <svg width="28" height="8">
+                <line
+                  x1="1"
+                  y1="4"
+                  x2="27"
+                  y2="4"
+                  stroke="#334155"
+                  stroke-width="2"
+                ></line>
+              </svg>
+              1:1
+            </div>
+            <div class="row">
+              <svg width="28" height="8">
+                <line
+                  x1="1"
+                  y1="4"
+                  x2="27"
+                  y2="4"
+                  stroke="#334155"
+                  stroke-width="2"
+                  stroke-dasharray="7 5"
+                ></line>
+              </svg>
+              N:1 / 1:N
+            </div>
+            <div class="row">
+              <svg width="28" height="8">
+                <line
+                  x1="1"
+                  y1="4"
+                  x2="27"
+                  y2="4"
+                  stroke="#334155"
+                  stroke-width="2"
+                  stroke-dasharray="10 4 2 4"
+                ></line>
+              </svg>
+              M:N (junction)
+            </div>
+            <div class="row">
+              <svg width="28" height="8">
+                <line
+                  x1="1"
+                  y1="4"
+                  x2="27"
+                  y2="4"
+                  stroke="#334155"
+                  stroke-width="2"
+                  stroke-dasharray="2 5"
+                ></line>
+              </svg>
+              view dependency
+            </div>
+            <hr />
+            <b>Relationship ends</b>
+            <div class="row">
+              <span>│ = one (1) &nbsp; &lt; = many (N / M)</span>
+            </div>
+            <div class="foot">Each relationship has its own color.</div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      "use strict";
+      /* ============================================================
+   PostgreSQL Schema Visualizer — 100% client-side, no dependencies.
+   Free & open source (MIT). Works fully offline.
+   ============================================================ */
+
+      /* ---------- tiny helpers ---------- */
+      const $ = (s) => document.querySelector(s);
+      const el = (tag, cls) => {
+        const n = document.createElement(tag);
+        if (cls) n.className = cls;
+        return n;
+      };
+      const norm = (id) => {
+        if (!id) return "";
+        let s = id.trim();
+        // take last dotted part (schema.table -> table), respecting quotes
+        const parts = s.match(/("(?:[^"]|"")+"|[^.]+)/g) || [s];
+        s = parts[parts.length - 1].trim();
+        if (s[0] === '"' && s[s.length - 1] === '"')
+          s = s.slice(1, -1).replace(/""/g, '"');
+        return s.toLowerCase();
+      };
+      const disp = (id) => {
+        if (!id) return "";
+        let s = id.trim();
+        const parts = s.match(/("(?:[^"]|"")+"|[^.]+)/g) || [s];
+        s = parts[parts.length - 1].trim();
+        if (s[0] === '"' && s[s.length - 1] === '"')
+          s = s.slice(1, -1).replace(/""/g, '"');
+        return s;
+      };
+
+      /* ---------- SQL parsing ---------- */
+      function stripComments(sql) {
+        let out = "",
+          i = 0,
+          n = sql.length;
+        while (i < n) {
+          const c = sql[i],
+            d = sql[i + 1];
+          if (c === "-" && d === "-") {
+            while (i < n && sql[i] !== "\n") i++;
+            continue;
+          }
+          if (c === "/" && d === "*") {
+            i += 2;
+            while (i < n && !(sql[i] === "*" && sql[i + 1] === "/")) i++;
+            i += 2;
+            continue;
+          }
+          if (c === "'" || c === '"') {
+            out += c;
+            i++;
+            while (i < n) {
+              out += sql[i];
+              if (sql[i] === c) {
+                if (sql[i + 1] === c) {
+                  out += sql[i + 1];
+                  i += 2;
+                  continue;
+                }
+                i++;
+                break;
+              }
+              i++;
+            }
+            continue;
+          }
+          out += c;
+          i++;
+        }
+        return out;
+      }
+      function splitStatements(sql) {
+        const stmts = [];
+        let cur = "",
+          depth = 0,
+          i = 0,
+          n = sql.length;
+        while (i < n) {
+          const c = sql[i];
+          if (c === "'" || c === '"') {
+            cur += c;
+            i++;
+            while (i < n) {
+              cur += sql[i];
+              if (sql[i] === c) {
+                if (sql[i + 1] === c) {
+                  cur += sql[i + 1];
+                  i += 2;
+                  continue;
+                }
+                i++;
+                break;
+              }
+              i++;
+            }
+            continue;
+          }
+          if (c === "(") depth++;
+          else if (c === ")") depth--;
+          if (c === ";" && depth === 0) {
+            if (cur.trim()) stmts.push(cur.trim());
+            cur = "";
+            i++;
+            continue;
+          }
+          cur += c;
+          i++;
+        }
+        if (cur.trim()) stmts.push(cur.trim());
+        return stmts;
+      }
+      // grab the balanced (...) group starting at first '('; return {body, rest}
+      function balancedParens(s) {
+        const start = s.indexOf("(");
+        if (start < 0) return null;
+        let depth = 0,
+          i = start,
+          n = s.length;
+        for (; i < n; i++) {
+          const c = s[i];
+          if (c === "'" || c === '"') {
+            const q = c;
+            i++;
+            while (i < n) {
+              if (s[i] === q) {
+                if (s[i + 1] === q) {
+                  i++;
+                } else break;
+              }
+              i++;
+            }
+            continue;
+          }
+          if (c === "(") depth++;
+          else if (c === ")") {
+            depth--;
+            if (depth === 0)
+              return {
+                body: s.slice(start + 1, i),
+                rest: s.slice(i + 1),
+                pre: s.slice(0, start),
+              };
+          }
+        }
+        return null;
+      }
+      function splitTopCommas(s) {
+        const parts = [];
+        let cur = "",
+          depth = 0,
+          i = 0,
+          n = s.length;
+        while (i < n) {
+          const c = s[i];
+          if (c === "'" || c === '"') {
+            cur += c;
+            const q = c;
+            i++;
+            while (i < n) {
+              cur += s[i];
+              if (s[i] === q) {
+                if (s[i + 1] === q) {
+                  cur += s[i + 1];
+                  i += 2;
+                  continue;
+                }
+                i++;
+                break;
+              }
+              i++;
+            }
+            continue;
+          }
+          if (c === "(") depth++;
+          else if (c === ")") depth--;
+          if (c === "," && depth === 0) {
+            parts.push(cur.trim());
+            cur = "";
+            i++;
+            continue;
+          }
+          cur += c;
+          i++;
+        }
+        if (cur.trim()) parts.push(cur.trim());
+        return parts;
+      }
+
+      const IDENT = `("(?:[^"]|"")+"|[A-Za-z_][\\w$]*)`;
+      const QNAME = `${IDENT}(?:\\s*\\.\\s*${IDENT})?`;
+      // group 1 = referenced table (qname); group 4 = referenced column list (raw, may be multi-col)
+      const refRe = new RegExp(
+        `\\bREFERENCES\\s+(${QNAME})\\s*(?:\\(([^)]*)\\))?`,
+        "i",
+      );
+      const colListRe = /\(([^)]*)\)/;
+
+      function parseColumnList(str) {
+        return str
+          .split(",")
+          .map((x) => norm(x.trim()))
+          .filter(Boolean);
+      }
+
+      function parseSQL(sql) {
+        const clean = stripComments(sql);
+        const statements = splitStatements(clean);
+        const nodes = new Map(); // key -> node
+        const warnings = [];
+
+        function ensureNode(rawName, type) {
+          const key = norm(rawName);
+          if (!key) return null;
+          let nd = nodes.get(key);
+          if (!nd) {
+            nd = {
+              key,
+              name: disp(rawName),
+              type,
+              columns: [],
+              deps: [],
+              fks: [],
+              uniqueSets: [],
+            };
+            nodes.set(key, nd);
+          } else if (type && nd.type === "external") {
+            nd.type = type;
+            nd.name = disp(rawName);
+          }
+          return nd;
+        }
+
+        for (const stmt of statements) {
+          const s = stmt.replace(/\s+/g, " ").trim();
+          if (!/^create\b/i.test(s)) continue;
+
+          // MATERIALIZED VIEW
+          let m = s.match(
+            new RegExp(
+              `^create\\s+(?:or\\s+replace\\s+)?(?:temp\\w*\\s+|unlogged\\s+|global\\s+|local\\s+|recursive\\s+)*materialized\\s+view\\s+(?:if\\s+not\\s+exists\\s+)?(${QNAME})\\s+as\\b(.*)$`,
+              "i",
+            ),
+          );
+          if (m) {
+            const nd = ensureNode(m[1], "matview");
+            nd.body = m[2];
+            extractDeps(nd, m[2]);
+            continue;
+          }
+
+          // VIEW
+          m = s.match(
+            new RegExp(
+              `^create\\s+(?:or\\s+replace\\s+)?(?:temp\\w*\\s+|recursive\\s+)*view\\s+(?:if\\s+not\\s+exists\\s+)?(${QNAME})\\s+as\\b(.*)$`,
+              "i",
+            ),
+          );
+          if (m) {
+            const nd = ensureNode(m[1], "view");
+            nd.body = m[2];
+            extractDeps(nd, m[2]);
+            continue;
+          }
+
+          // TABLE
+          m = s.match(
+            new RegExp(
+              `^create\\s+(?:global\\s+|local\\s+|temp\\w*\\s+|unlogged\\s+)*table\\s+(?:if\\s+not\\s+exists\\s+)?(${QNAME})\\b`,
+              "i",
+            ),
+          );
+          if (m) {
+            const bp = balancedParens(stmt); // use original (with newlines) for body; fine
+            if (!bp) {
+              warnings.push(`Could not read columns of table ${disp(m[1])}`);
+              ensureNode(m[1], "table");
+              continue;
+            }
+            const nd = ensureNode(m[1], "table");
+            parseTableBody(nd, bp.body, warnings);
+            continue;
+          }
+        }
+
+        return { nodes, warnings };
+      }
+
+      // set equality (order-independent)
+      function eqSet(a, b) {
+        if (a.length !== b.length) return false;
+        const s = new Set(a);
+        return b.every((x) => s.has(x));
+      }
+
+      // Is the FK column-set unique on the child table? -> 1:1, else N:1
+      function fkIsUnique(node, cols) {
+        const pk = node.columns.filter((c) => c.pk).map((c) => c.name);
+        if (pk.length && eqSet(pk, cols)) return true;
+        for (const us of node.uniqueSets) if (eqSet(us, cols)) return true;
+        if (cols.length === 1) {
+          const c = node.columns.find((x) => x.name === cols[0]);
+          if (c && (c.pk || c.unique)) return true;
+        }
+        return false;
+      }
+
+      // Add placeholder "external" nodes for FK targets not defined in the script
+      function ensureExternals(nodes) {
+        const add = [];
+        for (const nd of nodes.values()) {
+          if (nd.type !== "table") continue;
+          for (const fk of nd.fks)
+            if (!nodes.has(fk.toKey)) add.push([fk.toKey, fk.toRaw]);
+        }
+        for (const [key, raw] of add) {
+          if (!nodes.has(key))
+            nodes.set(key, {
+              key,
+              name: disp(raw || key),
+              type: "external",
+              columns: [],
+              deps: [],
+              fks: [],
+              uniqueSets: [],
+            });
+        }
+      }
+
+      // Build the edge list from parsed FK groups.
+      // mode 'split'  -> one line per column pair for composite FKs (grouped).
+      // mode 'merged' -> a single representative line per FK constraint.
+      function buildEdges(nodes, mode) {
+        const edges = [];
+        let seq = 0;
+        const nid = () => "e" + seq++;
+
+        // ---- foreign-key edges ----
+        for (const nd of nodes.values()) {
+          if (nd.type !== "table") continue;
+          nd.fks.forEach((fk, fi) => {
+            const uniq = fkIsUnique(nd, fk.cols);
+            const fromShape = uniq ? "one" : "many";
+            const aLabel = uniq ? "1" : "N";
+            const gid = nd.key + "#fk" + fi;
+            const pairs = fk.cols.map((c, i) => ({
+              from: c,
+              to: fk.toCols[i] || fk.toCols[0] || "",
+            }));
+
+            if (mode === "split") {
+              pairs.forEach((pr, i) => {
+                const primary = i === 0; // only the first line carries the cardinality markers/labels
+                edges.push({
+                  id: nid(),
+                  kind: "fk",
+                  groupId: gid,
+                  card: fromShape,
+                  fromKey: nd.key,
+                  fromCol: pr.from,
+                  toKey: fk.toKey,
+                  toCol: pr.to,
+                  aShape: primary ? fromShape : "none",
+                  bShape: primary ? "one" : "none",
+                  aLabel: primary ? aLabel : "",
+                  bLabel: primary ? "1" : "",
+                  composite: fk.cols.length > 1,
+                });
+              });
+            } else {
+              // merged
+              edges.push({
+                id: nid(),
+                kind: "fk",
+                groupId: gid,
+                card: fromShape,
+                fromKey: nd.key,
+                fromCol: pairs[0].from,
+                toKey: fk.toKey,
+                toCol: pairs[0].to,
+                aShape: fromShape,
+                bShape: "one",
+                aLabel,
+                bLabel: "1",
+                composite: fk.cols.length > 1,
+                allCols: fk.cols.slice(),
+                allToCols: pairs.map((p) => p.to).filter(Boolean),
+              });
+            }
+          });
+        }
+
+        // ---- junction tables -> M:N ----
+        for (const nd of nodes.values()) {
+          if (nd.type !== "table") {
+            continue;
+          }
+          const fkCols = new Set(nd.fks.flatMap((f) => f.cols));
+          const pkCols = nd.columns.filter((c) => c.pk).map((c) => c.name);
+          const isJunction =
+            nd.fks.length === 2 &&
+            fkCols.size === 2 &&
+            pkCols.length >= 2 &&
+            pkCols.every((c) => fkCols.has(c));
+          nd.junction = isJunction;
+          if (isJunction) {
+            const [a, b] = nd.fks;
+            edges.push({
+              id: nid(),
+              kind: "mn",
+              groupId: nd.key + "#mn",
+              fromKey: a.toKey,
+              toKey: b.toKey,
+              fromCol: a.toCols[0] || "",
+              toCol: b.toCols[0] || "",
+              aShape: "many",
+              bShape: "many",
+              aLabel: "M",
+              bLabel: "N",
+              via: nd.name,
+            });
+          }
+        }
+
+        // ---- view/matview dependency edges ----
+        for (const nd of nodes.values()) {
+          if (nd.type === "view" || nd.type === "matview") {
+            for (const dep of nd.deps) {
+              if (nodes.has(dep) && dep !== nd.key) {
+                const eid = nid();
+                edges.push({
+                  id: eid,
+                  kind: "dep",
+                  groupId: eid,
+                  fromKey: nd.key,
+                  toKey: dep,
+                  fromCol: "",
+                  toCol: "",
+                  aLabel: "",
+                  bLabel: "",
+                  aShape: "none",
+                  bShape: "arrow",
+                });
+              }
+            }
+          }
+        }
+
+        return edges;
+      }
+
+      function extractDeps(node, body) {
+        const seen = new Set();
+        const re = new RegExp(`\\b(?:from|join)\\s+(${QNAME})`, "gi");
+        let m;
+        while ((m = re.exec(body))) {
+          const k = norm(m[1]);
+          if (k && !seen.has(k)) {
+            seen.add(k);
+            node.deps.push(k);
+          }
+        }
+      }
+
+      function parseTableBody(node, body, warnings) {
+        const items = splitTopCommas(body);
+
+        for (let raw of items) {
+          let item = raw.trim();
+          // strip leading CONSTRAINT <name>
+          item = item.replace(
+            /^constraint\s+(?:"(?:[^"]|"")+"|[A-Za-z_][\w$]*)\s+/i,
+            "",
+          );
+          const lead = item.match(
+            /^(primary\s+key|foreign\s+key|unique|check|exclude|like)\b/i,
+          );
+
+          if (lead) {
+            const kw = lead[1].toLowerCase().replace(/\s+/g, " ");
+            if (kw === "primary key") {
+              const cl = item.match(colListRe);
+              if (cl)
+                for (const c of parseColumnList(cl[1])) {
+                  const col = node.columns.find((x) => x.name === c);
+                  if (col) col.pk = true;
+                }
+            } else if (kw === "unique") {
+              const cl = item.match(colListRe);
+              if (cl) {
+                const cols = parseColumnList(cl[1]);
+                node.uniqueSets.push(cols);
+                if (cols.length === 1) {
+                  const col = node.columns.find((x) => x.name === cols[0]);
+                  if (col) col.unique = true;
+                }
+              }
+            } else if (kw === "foreign key") {
+              const cl = item.match(colListRe);
+              const ref = item.match(refRe);
+              if (cl && ref) {
+                const cols = parseColumnList(cl[1]);
+                const toCols = ref[4] ? parseColumnList(ref[4]) : [];
+                cols.forEach((c) => {
+                  const col = node.columns.find((x) => x.name === c);
+                  if (col) col.fk = true;
+                });
+                node.fks.push({
+                  cols,
+                  toKey: norm(ref[1]),
+                  toRaw: ref[1],
+                  toCols,
+                });
+              }
+            }
+            continue; // constraints don't define columns
+          }
+
+          // column definition
+          const nameM = item.match(new RegExp(`^${IDENT}`));
+          if (!nameM) continue;
+          const cname = norm(nameM[1]);
+          let rest = item.slice(nameM[0].length).trim();
+          // type = up to first constraint keyword
+          const typeM = rest.match(
+            /^(.*?)(?=\b(?:primary\s+key|unique|not\s+null|null|default|references|check|generated|collate|constraint)\b|$)/i,
+          );
+          let type = (typeM ? typeM[1] : rest).trim().replace(/\s+/g, " ");
+          const col = {
+            name: cname,
+            type: type || "",
+            pk: /\bprimary\s+key\b/i.test(rest),
+            unique: /\bunique\b/i.test(rest),
+            notnull: /\bnot\s+null\b/i.test(rest),
+            fk: false,
+          };
+          node.columns.push(col);
+          // inline REFERENCES
+          const ref = rest.match(refRe);
+          if (ref) {
+            col.fk = true;
+            const toCols = ref[4] ? parseColumnList(ref[4]) : [];
+            node.fks.push({
+              cols: [cname],
+              toKey: norm(ref[1]),
+              toRaw: ref[1],
+              toCols,
+            });
+          }
+        }
+      }
+
+      /* ============================================================
+   Rendering
+   ============================================================ */
+      const nodesLayer = $("#nodes");
+      const edgesSvg = $("#edges");
+      const viewport = $("#viewport");
+      const diagram = $("#diagram");
+
+      let model = { nodes: new Map(), edges: [], warnings: [] };
+      let nodeEls = new Map(); // key -> DOM element
+      let positions = new Map(); // key -> {x,y}
+      let sizes = new Map(); // key -> {w,h}
+      let colRects = new Map(); // "key::colName" -> {top,h}  (row offset within node)
+      const NODE_W = 220;
+
+      let view = { scale: 1, x: 0, y: 0 };
+      let selection = {
+        edges: new Set(),
+        nodes: new Set(),
+        cols: new Set(),
+        nodeColors: new Map(),
+      };
+      let compositeMode = "split"; // 'split' = one line per column pair; 'merged' = single line
+
+      function typeBadge(t) {
+        return t === "table"
+          ? "TABLE"
+          : t === "view"
+            ? "VIEW"
+            : t === "matview"
+              ? "MAT VIEW"
+              : "EXTERNAL";
+      }
+
+      function buildNodes() {
+        nodesLayer.innerHTML = "";
+        nodeEls.clear();
+        for (const nd of model.nodes.values()) {
+          const n = el("div", "node type-" + nd.type);
+          n.dataset.key = nd.key;
+
+          const head = el("div", "node-header");
+          const title = el("span", "title");
+          title.textContent = nd.name;
+          title.title = nd.name;
+          // node type is conveyed by shape + header color (see legend); no space-wasting badge
+          head.title = typeBadge(nd.type);
+          head.append(title);
+          n.appendChild(head);
+
+          if (nd.type === "table") {
+            if (nd.columns.length) {
+              const cols = el("div", "cols");
+              for (const c of nd.columns) {
+                const row = el("div", "col");
+                row.dataset.col = c.name;
+                const cn = el("span", "cname");
+                cn.textContent = c.name;
+                const ct = el("span", "ctype");
+                ct.textContent = c.type;
+                row.append(cn, ct);
+                if (c.pk) {
+                  const f = el("span", "fl pk");
+                  f.textContent = "PK";
+                  row.appendChild(f);
+                }
+                if (c.fk) {
+                  const f = el("span", "fl fk");
+                  f.textContent = "FK";
+                  row.appendChild(f);
+                }
+                if (c.unique && !c.pk) {
+                  const f = el("span", "fl u");
+                  f.textContent = "U";
+                  row.appendChild(f);
+                }
+                cols.appendChild(row);
+              }
+              n.appendChild(cols);
+            } else {
+              const note = el("div", "note");
+              note.textContent = "(no columns parsed)";
+              n.appendChild(note);
+            }
+          } else if (nd.type === "view" || nd.type === "matview") {
+            if (nd.deps && nd.deps.length) {
+              const box = el("div", "cols");
+              for (const d of nd.deps) {
+                const row = el("div", "dep");
+                const src = model.nodes.get(d);
+                row.textContent = src ? src.name : d;
+                box.appendChild(row);
+              }
+              n.appendChild(box);
+            } else {
+              const note = el("div", "note");
+              note.textContent = "derived relation";
+              n.appendChild(note);
+            }
+          } else {
+            const note = el("div", "note");
+            note.textContent = "referenced (not defined here)";
+            n.appendChild(note);
+          }
+
+          nodesLayer.appendChild(n);
+          nodeEls.set(nd.key, n);
+          attachNodeDrag(n, nd.key);
+        }
+      }
+
+      function measure() {
+        sizes.clear();
+        colRects.clear();
+        for (const [key, n] of nodeEls) {
+          sizes.set(key, { w: n.offsetWidth, h: n.offsetHeight });
+          for (const row of n.querySelectorAll(".col[data-col]")) {
+            colRects.set(key + "::" + row.dataset.col, {
+              top: row.offsetTop,
+              h: row.offsetHeight,
+            });
+          }
+        }
+      }
+
+      // Compute a deterministic grid slot for every node, but only APPLY it to nodes
+      // that don't already have a position — so live re-rendering (typing) never
+      // resets tables the user has dragged. Returns true if any new node was placed.
+      function layoutGrid() {
+        // drop positions for tables that no longer exist
+        for (const k of [...positions.keys()])
+          if (!model.nodes.has(k)) positions.delete(k);
+
+        const keys = [...model.nodes.keys()];
+        const n = keys.length;
+        if (!n) return false;
+        const cols = Math.max(1, Math.ceil(Math.sqrt(n)));
+        const gapX = 90,
+          gapY = 60,
+          pad = 40;
+        let idx = 0,
+          y = pad,
+          placed = false;
+        while (idx < n) {
+          const rowKeys = keys.slice(idx, idx + cols);
+          let rowH = 0;
+          rowKeys.forEach((k) => {
+            rowH = Math.max(rowH, (sizes.get(k) || { h: 80 }).h);
+          });
+          let x = pad;
+          for (const k of rowKeys) {
+            if (!positions.has(k)) {
+              positions.set(k, { x, y });
+              placed = true;
+            }
+            x += NODE_W + gapX;
+          }
+          y += rowH + gapY;
+          idx += cols;
+        }
+        return placed;
+      }
+
+      function positionNodes() {
+        let maxX = 0,
+          maxY = 0;
+        for (const [key, n] of nodeEls) {
+          const p = positions.get(key) || { x: 0, y: 0 };
+          n.style.left = p.x + "px";
+          n.style.top = p.y + "px";
+          const s = sizes.get(key) || { w: NODE_W, h: 80 };
+          maxX = Math.max(maxX, p.x + s.w);
+          maxY = Math.max(maxY, p.y + s.h);
+        }
+        const W = maxX + 80,
+          H = maxY + 80;
+        edgesSvg.setAttribute("width", W);
+        edgesSvg.setAttribute("height", H);
+        edgesSvg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      }
+
+      function rectOf(key) {
+        const p = positions.get(key) || { x: 0, y: 0 };
+        const s = sizes.get(key) || { w: NODE_W, h: 80 };
+        return {
+          x: p.x,
+          y: p.y,
+          w: s.w,
+          h: s.h,
+          cx: p.x + s.w / 2,
+          cy: p.y + s.h / 2,
+        };
+      }
+
+      // Anchor an edge end to a specific column row (falls back to the box center).
+      // The point sits on whichever side (left/right) faces the other node, at the
+      // vertical center of the referenced column's row, with a horizontal tangent.
+      function anchor(nodeKey, colName, otherCx) {
+        const p = positions.get(nodeKey) || { x: 0, y: 0 };
+        const s = sizes.get(nodeKey) || { w: NODE_W, h: 80 };
+        const cx = p.x + s.w / 2;
+        const side = otherCx >= cx ? "right" : "left";
+        const x = side === "right" ? p.x + s.w : p.x;
+        let y;
+        const cr = colName ? colRects.get(nodeKey + "::" + colName) : null;
+        if (cr) y = p.y + cr.top + cr.h / 2;
+        else y = p.y + s.h / 2;
+        const tan = side === "right" ? { x: 1, y: 0 } : { x: -1, y: 0 };
+        return { x, y, side, tan };
+      }
+
+      // which column each end should point at
+      function resolveCols(e) {
+        let fromCol = e.fromCol || null;
+        let toCol = e.toCol || null;
+        if (!toCol && e.kind === "fk") {
+          const tn = model.nodes.get(e.toKey);
+          const pk = tn && tn.columns.find((c) => c.pk);
+          if (pk) toCol = pk.name;
+        }
+        if (e.kind === "dep") {
+          fromCol = null;
+          toCol = null;
+        }
+        return { fromCol, toCol };
+      }
+
+      function markerSVG(P, dir, shape) {
+        // dir points from P into the edge (toward the other node)
+        const perp = { x: -dir.y, y: dir.x };
+        const parts = [];
+        if (shape === "many") {
+          const L = 16,
+            S = 8;
+          const conv = { x: P.x + dir.x * L, y: P.y + dir.y * L };
+          const p1 = { x: P.x + perp.x * S, y: P.y + perp.y * S };
+          const p2 = { x: P.x - perp.x * S, y: P.y - perp.y * S };
+          parts.push(`M ${conv.x} ${conv.y} L ${p1.x} ${p1.y}`);
+          parts.push(`M ${conv.x} ${conv.y} L ${p2.x} ${p2.y}`);
+          parts.push(`M ${conv.x} ${conv.y} L ${P.x} ${P.y}`);
+          return { d: parts.join(" "), inset: L };
+        }
+        if (shape === "one") {
+          const off = 11,
+            S = 8;
+          const c = { x: P.x + dir.x * off, y: P.y + dir.y * off };
+          const a = { x: c.x + perp.x * S, y: c.y + perp.y * S };
+          const b = { x: c.x - perp.x * S, y: c.y - perp.y * S };
+          return { d: `M ${a.x} ${a.y} L ${b.x} ${b.y}`, inset: off + 2 };
+        }
+        if (shape === "arrow") {
+          const L = 12,
+            S = 6;
+          const back = { x: P.x + dir.x * L, y: P.y + dir.y * L };
+          const a = { x: back.x + perp.x * S, y: back.y + perp.y * S };
+          const b = { x: back.x - perp.x * S, y: back.y - perp.y * S };
+          return {
+            d: `M ${a.x} ${a.y} L ${P.x} ${P.y} L ${b.x} ${b.y}`,
+            inset: 0,
+          };
+        }
+        return { d: "", inset: 0 };
+      }
+
+      const SVGNS = "http://www.w3.org/2000/svg";
+      function svgEl(tag, attrs) {
+        const e = document.createElementNS(SVGNS, tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        return e;
+      }
+
+      // distinct, readable-on-white categorical palette (cycled per relationship)
+      const EDGE_PALETTE = [
+        "#2563eb",
+        "#dc2626",
+        "#059669",
+        "#d97706",
+        "#7c3aed",
+        "#0891b2",
+        "#db2777",
+        "#65a30d",
+        "#ea580c",
+        "#4f46e5",
+        "#0d9488",
+        "#b91c1c",
+        "#9333ea",
+        "#ca8a04",
+        "#16a34a",
+        "#e11d48",
+        "#0284c7",
+        "#c026d3",
+      ];
+      // dash pattern encodes the relationship TYPE
+      function dashFor(e) {
+        if (e.kind === "dep") return "2 5"; // dotted  = view/matview dependency
+        if (e.kind === "mn") return "10 4 2 4"; // dash-dot = M:N (junction)
+        if (e.kind === "fk") return e.card === "one" ? "0" : "7 5"; // solid = 1:1, dashed = N:1/1:N
+        return "0";
+      }
+      // assign a stable color to each relationship (grouped composite lines share one)
+      function edgeColorMap() {
+        const map = new Map();
+        let i = 0;
+        for (const e of model.edges) {
+          if (!map.has(e.groupId))
+            map.set(e.groupId, EDGE_PALETTE[i++ % EDGE_PALETTE.length]);
+        }
+        return map;
+      }
+
+      let edgeColorByGroup = new Map(); // groupId -> color (refreshed each drawEdges)
+      function drawEdges() {
+        edgesSvg.innerHTML = "";
+        const colorOf = edgeColorMap();
+        edgeColorByGroup = colorOf;
+
+        // Each edge attaches exactly at its column row (facing side). Origins may overlap
+        // when several edges reference the same column — that precisely shows which field
+        // they point at (e.g. org_id), which matters more than separating the lines.
+        const info = model.edges.map((e) => {
+          const ra = rectOf(e.fromKey),
+            rb = rectOf(e.toKey);
+          const { fromCol, toCol } = resolveCols(e);
+          return {
+            e,
+            fromCol,
+            toCol,
+            A: anchor(e.fromKey, fromCol, rb.cx),
+            B: anchor(e.toKey, toCol, ra.cx),
+          };
+        });
+
+        // Cardinality labels that share an origin point (e.g. many edges on org_id) would
+        // print on top of each other. Stack them vertically so each color's number shows,
+        // while the lines still attach exactly at the field.
+        // Decide which cardinality labels to show. Group label-bearing ends by their
+        // origin point (table, side, column). A lone edge always shows its label — even a
+        // "1". When several edges share an origin, the "1"s are dropped (they'd smudge),
+        // while "N"/"M" labels are kept and stacked vertically so they stay readable.
+        // When a selection is active, only the highlighted edges are visible, so only they
+        // count toward label collisions — a lone selected edge then shows its "1".
+        const selActive = selection.edges.size > 0;
+        const relevant = (e) => !selActive || selection.edges.has(e.id);
+        const labelGroups = new Map();
+        for (const it of info) {
+          if (!relevant(it.e)) continue;
+          if (it.e.aLabel) {
+            const key =
+              it.e.fromKey + "|" + it.A.side + "|" + (it.fromCol || "*");
+            (labelGroups.get(key) || labelGroups.set(key, []).get(key)).push({
+              it,
+              end: "A",
+            });
+          }
+          if (it.e.bLabel) {
+            const key = it.e.toKey + "|" + it.B.side + "|" + (it.toCol || "*");
+            (labelGroups.get(key) || labelGroups.set(key, []).get(key)).push({
+              it,
+              end: "B",
+            });
+          }
+        }
+        const labelOf = (m) => (m.end === "A" ? m.it.e.aLabel : m.it.e.bLabel);
+        for (const arr of labelGroups.values()) {
+          const single = arr.length === 1;
+          const shown = arr.filter((m) => single || labelOf(m) !== "1");
+          shown.sort(
+            (p, q) =>
+              (p.end === "A" ? p.it.B.y : p.it.A.y) -
+              (q.end === "A" ? q.it.B.y : q.it.A.y),
+          );
+          const LH = 15;
+          shown.forEach((m, i) => {
+            const off = (i - (shown.length - 1) / 2) * LH;
+            if (m.end === "A") {
+              m.it.aLabelDY = off;
+              m.it.aLabelShow = true;
+            } else {
+              m.it.bLabelDY = off;
+              m.it.bLabelShow = true;
+            }
+          });
+        }
+
+        for (const it of info) {
+          const e = it.e;
+          const A = it.A,
+            B = it.B;
+          const dirA = A.tan; // outward from A's box (into the edge)
+          const dirB = B.tan; // outward from B's box (into the edge)
+
+          const mA = markerSVG(A, dirA, e.aShape);
+          const mB = markerSVG(B, dirB, e.bShape);
+
+          // pull the curve endpoints back so they meet the cardinality markers
+          const Pa = { x: A.x + dirA.x * mA.inset, y: A.y + dirA.y * mA.inset };
+          const Pb = { x: B.x + dirB.x * mB.inset, y: B.y + dirB.y * mB.inset };
+
+          // Blend each end's side-exit with the direction toward the peer so edges that
+          // share an origin fan out immediately instead of running together.
+          const dpx = Pb.x - Pa.x,
+            dpy = Pb.y - Pa.y;
+          const dist = Math.hypot(dpx, dpy) || 1;
+          const ux = dpx / dist,
+            uy = dpy / dist;
+          const k = Math.max(36, dist * 0.4);
+          const W_SIDE = 0.6,
+            W_PEER = 0.4;
+          const ax = dirA.x * W_SIDE + ux * W_PEER,
+            ay = dirA.y * W_SIDE + uy * W_PEER,
+            am = Math.hypot(ax, ay) || 1;
+          const bx = dirB.x * W_SIDE - ux * W_PEER,
+            by = dirB.y * W_SIDE - uy * W_PEER,
+            bm = Math.hypot(bx, by) || 1;
+          const cp1 = { x: Pa.x + (ax / am) * k, y: Pa.y + (ay / am) * k };
+          const cp2 = { x: Pb.x + (bx / bm) * k, y: Pb.y + (by / bm) * k };
+          const dPath = `M ${Pa.x} ${Pa.y} C ${cp1.x} ${cp1.y}, ${cp2.x} ${cp2.y}, ${Pb.x} ${Pb.y}`;
+
+          const g = svgEl("g", {
+            class: "edge kind-" + e.kind + (e.composite ? " composite" : ""),
+          });
+          g.dataset.id = e.id;
+          g.setAttribute(
+            "style",
+            `--ec:${colorOf.get(e.groupId)};--ed:${dashFor(e)}`,
+          );
+          if (selection.edges.has(e.id)) g.classList.add("sel");
+
+          g.appendChild(svgEl("path", { class: "hit", d: dPath }));
+          g.appendChild(svgEl("path", { class: "visible", d: dPath }));
+          if (mA.d) g.appendChild(svgEl("path", { class: "marker", d: mA.d }));
+          if (mB.d) g.appendChild(svgEl("path", { class: "marker", d: mB.d }));
+
+          // cardinality labels, nudged outside each box, stacked when they share an origin
+          if (it.aLabelShow) {
+            const t = svgEl("text", {
+              class: "lbl",
+              x: A.x + dirA.x * 26,
+              y: A.y + (it.aLabelDY || 0),
+              "text-anchor": "middle",
+              "dominant-baseline": "middle",
+            });
+            t.textContent = e.aLabel;
+            g.appendChild(t);
+          }
+          if (it.bLabelShow) {
+            const t = svgEl("text", {
+              class: "lbl",
+              x: B.x + dirB.x * 26,
+              y: B.y + (it.bLabelDY || 0),
+              "text-anchor": "middle",
+              "dominant-baseline": "middle",
+            });
+            t.textContent = e.bLabel;
+            g.appendChild(t);
+          }
+          edgesSvg.appendChild(g);
+        }
+      }
+
+      /* ---------- selection ---------- */
+      const ANCHOR_COLOR = "#ef4444"; // red — reserved for the table you actually clicked
+      const AMBIG_COLOR = "#334155"; // slate — table linked by several differently-colored edges
+
+      function applySelection() {
+        diagram.classList.toggle(
+          "has-sel",
+          selection.edges.size > 0 || selection.nodes.size > 0,
+        );
+        for (const [key, n] of nodeEls) {
+          const on = selection.nodes.has(key);
+          n.classList.toggle("sel", on);
+          if (on)
+            n.style.setProperty(
+              "--sc",
+              selection.nodeColors.get(key) || ANCHOR_COLOR,
+            );
+          else n.style.removeProperty("--sc");
+          for (const row of n.querySelectorAll(".col[data-col]")) {
+            row.classList.toggle(
+              "col-hi",
+              selection.cols.has(key + "::" + row.dataset.col),
+            );
+          }
+        }
+        for (const g of edgesSvg.querySelectorAll(".edge"))
+          g.classList.toggle("sel", selection.edges.has(g.dataset.id));
+      }
+      function clearSelection() {
+        selection.edges.clear();
+        selection.nodes.clear();
+        selection.cols.clear();
+        selection.nodeColors.clear();
+        applySelection();
+      }
+
+      // Border color for each related table = the color of the edge connecting it to the
+      // anchor; the anchor itself is red; tables linked by multiple differently-colored
+      // relationships fall back to slate (no single edge color applies).
+      function computeNodeColors(anchorKey) {
+        const m = new Map();
+        if (anchorKey) m.set(anchorKey, ANCHOR_COLOR);
+        const byNeighbor = new Map();
+        for (const e of model.edges) {
+          let nb = null;
+          if (e.fromKey === anchorKey) nb = e.toKey;
+          else if (e.toKey === anchorKey) nb = e.fromKey;
+          if (!nb || nb === anchorKey) continue;
+          const c = edgeColorByGroup.get(e.groupId) || AMBIG_COLOR;
+          (byNeighbor.get(nb) || byNeighbor.set(nb, new Set()).get(nb)).add(c);
+        }
+        for (const [nb, colors] of byNeighbor)
+          m.set(nb, colors.size === 1 ? [...colors][0] : AMBIG_COLOR);
+        return m;
+      }
+
+      // y (absolute) of the column row on the anchor where the edge to `neighborKey`
+      // attaches — used to order neighbors so their edges fan out without crossing.
+      function anchorAttachY(anchorKey, neighborKey) {
+        const p = positions.get(anchorKey);
+        for (const e of model.edges) {
+          const touches =
+            (e.fromKey === anchorKey && e.toKey === neighborKey) ||
+            (e.fromKey === neighborKey && e.toKey === anchorKey);
+          if (!touches) continue;
+          const { fromCol, toCol } = resolveCols(e);
+          const col = e.fromKey === anchorKey ? fromCol : toCol;
+          const cr = col ? colRects.get(anchorKey + "::" + col) : null;
+          if (cr && p) return p.y + cr.top + cr.h / 2;
+        }
+        const s = sizes.get(anchorKey) || { h: 120 };
+        return (p ? p.y : 0) + s.h / 2;
+      }
+
+      // Reposition the related tables into tidy left/right columns around the anchor,
+      // ordered by where each edge attaches on the anchor, so the highlighted edges
+      // fan out without overlapping. Anchor stays put; everything is then shifted so
+      // nothing lands at a negative coordinate (which the SVG would clip).
+      function focusLayout(anchorKey, keySet) {
+        const others = [...keySet].filter(
+          (k) => k !== anchorKey && positions.has(k),
+        );
+        if (!others.length) return;
+        const a = rectOf(anchorKey);
+        const cy = a.cy;
+
+        // order by attachment point on the anchor, then split alternately into two columns
+        const items = others.map((k) => ({
+          k,
+          ay: anchorAttachY(anchorKey, k),
+          s: sizes.get(k) || { w: NODE_W, h: 120 },
+        }));
+        items.sort((p, q) => p.ay - q.ay || (p.k < q.k ? -1 : 1));
+        const right = [],
+          left = [];
+        items.forEach((it, i) => {
+          (i % 2 === 0 ? right : left).push(it);
+        });
+
+        const vGap = 44,
+          hGap = 210;
+        function placeColumn(col, dir) {
+          // dir: +1 = right of anchor, -1 = left
+          if (!col.length) return;
+          let totalH = -vGap;
+          col.forEach((it) => {
+            totalH += it.s.h + vGap;
+          });
+          let y = cy - totalH / 2;
+          for (const it of col) {
+            const x = dir > 0 ? a.x + a.w + hGap : a.x - hGap - it.s.w;
+            positions.set(it.k, { x, y });
+            y += it.s.h + vGap;
+          }
+        }
+        placeColumn(right, +1);
+        placeColumn(left, -1);
+
+        // shift all tables so nothing is at a negative coord (SVG would clip it)
+        const pad = 40;
+        let minX = Infinity,
+          minY = Infinity;
+        for (const p of positions.values()) {
+          minX = Math.min(minX, p.x);
+          minY = Math.min(minY, p.y);
+        }
+        const dx = minX < pad ? pad - minX : 0,
+          dy = minY < pad ? pad - minY : 0;
+        if (dx || dy)
+          for (const [k, p] of positions)
+            positions.set(k, { x: p.x + dx, y: p.y + dy });
+      }
+
+      function selectNode(key) {
+        // highlight the clicked table, every table it connects to, and the connecting edges
+        selection.edges = new Set();
+        selection.nodes = new Set([key]);
+        selection.cols = new Set();
+        for (const e of model.edges) {
+          if (e.fromKey === key || e.toKey === key) {
+            selection.edges.add(e.id);
+            selection.nodes.add(e.fromKey);
+            selection.nodes.add(e.toKey);
+          }
+        }
+        // pull the related tables next to the clicked one, then reflow and fit
+        focusLayout(key, selection.nodes);
+        positionNodes();
+        drawEdges(); // refreshes edgeColorByGroup
+        selection.nodeColors = computeNodeColors(key); // anchor = red, neighbors = their edge color
+        applySelection();
+        fit(selection.nodes);
+      }
+      function selectEdge(id) {
+        const e = model.edges.find((x) => x.id === id);
+        if (!e) return;
+        // select every line belonging to the same relationship (composite FKs are grouped)
+        const group = model.edges.filter((x) => x.groupId === e.groupId);
+        selection.edges = new Set(group.map((x) => x.id));
+        selection.nodes = new Set();
+        selection.cols = new Set();
+        for (const ge of group) {
+          selection.nodes.add(ge.fromKey);
+          selection.nodes.add(ge.toKey);
+          const { fromCol, toCol } = resolveCols(ge);
+          if (fromCol) selection.cols.add(ge.fromKey + "::" + fromCol);
+          if (toCol) selection.cols.add(ge.toKey + "::" + toCol);
+          if (ge.allCols)
+            ge.allCols.forEach((c) =>
+              selection.cols.add(ge.fromKey + "::" + c),
+            );
+          if (ge.allToCols)
+            ge.allToCols.forEach((c) =>
+              selection.cols.add(ge.toKey + "::" + c),
+            );
+        }
+        // pull the two related tables together, then reflow and fit
+        focusLayout(e.fromKey, selection.nodes);
+        positionNodes();
+        drawEdges(); // refreshes edgeColorByGroup
+        // clicking an edge: both endpoint tables take that edge's color (no red anchor)
+        const ec = edgeColorByGroup.get(e.groupId) || AMBIG_COLOR;
+        selection.nodeColors = new Map(
+          [...selection.nodes].map((k) => [k, ec]),
+        );
+        applySelection();
+        fit(selection.nodes);
+      }
+
+      edgesSvg.addEventListener("click", (ev) => {
+        const g = ev.target.closest(".edge");
+        if (g) {
+          ev.stopPropagation();
+          selectEdge(g.dataset.id);
+        }
+      });
+
+      /* ---------- node dragging + pan/zoom ---------- */
+      function attachNodeDrag(n, key) {
+        n.addEventListener("pointerdown", (ev) => {
+          if (ev.button !== 0) return;
+          ev.stopPropagation();
+          const startX = ev.clientX,
+            startY = ev.clientY;
+          const p0 = positions.get(key) || { x: 0, y: 0 };
+          let moved = false;
+          n.setPointerCapture(ev.pointerId);
+          const move = (e) => {
+            const dx = (e.clientX - startX) / view.scale;
+            const dy = (e.clientY - startY) / view.scale;
+            if (Math.abs(e.clientX - startX) + Math.abs(e.clientY - startY) > 4)
+              moved = true;
+            positions.set(key, { x: p0.x + dx, y: p0.y + dy });
+            const s = sizes.get(key) || { w: NODE_W, h: 80 };
+            n.style.left = p0.x + dx + "px";
+            n.style.top = p0.y + dy + "px";
+            drawEdges();
+          };
+          const up = (e) => {
+            n.releasePointerCapture(ev.pointerId);
+            n.removeEventListener("pointermove", move);
+            n.removeEventListener("pointerup", up);
+            if (!moved) selectNode(key);
+            else {
+              positionNodes();
+              drawEdges();
+            }
+          };
+          n.addEventListener("pointermove", move);
+          n.addEventListener("pointerup", up);
+        });
+      }
+
+      // pan by dragging empty diagram background
+      diagram.addEventListener("pointerdown", (ev) => {
+        if (
+          ev.target.closest(".node") ||
+          ev.target.closest(".edge") ||
+          ev.target.closest(".legend")
+        )
+          return;
+        if (ev.button !== 0) return;
+        const startX = ev.clientX,
+          startY = ev.clientY;
+        const v0 = { x: view.x, y: view.y };
+        let moved = false;
+        diagram.setPointerCapture(ev.pointerId);
+        diagram.style.cursor = "grabbing";
+        const move = (e) => {
+          view.x = v0.x + (e.clientX - startX);
+          view.y = v0.y + (e.clientY - startY);
+          if (Math.abs(e.clientX - startX) + Math.abs(e.clientY - startY) > 4)
+            moved = true;
+          applyView();
+        };
+        const up = (e) => {
+          diagram.releasePointerCapture(ev.pointerId);
+          diagram.removeEventListener("pointermove", move);
+          diagram.removeEventListener("pointerup", up);
+          diagram.style.cursor = "";
+          if (!moved) clearSelection();
+        };
+        diagram.addEventListener("pointermove", move);
+        diagram.addEventListener("pointerup", up);
+      });
+
+      diagram.addEventListener(
+        "wheel",
+        (ev) => {
+          ev.preventDefault();
+          const rect = diagram.getBoundingClientRect();
+          const mx = ev.clientX - rect.left,
+            my = ev.clientY - rect.top;
+          const factor = ev.deltaY < 0 ? 1.1 : 1 / 1.1;
+          zoomAt(mx, my, factor);
+        },
+        { passive: false },
+      );
+
+      function applyView() {
+        viewport.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.scale})`;
+      }
+      function zoomAt(mx, my, factor) {
+        const newScale = Math.min(3, Math.max(0.15, view.scale * factor));
+        const k = newScale / view.scale;
+        // keep point under cursor stable
+        view.x = mx - (mx - view.x) * k;
+        view.y = my - (my - view.y) * k;
+        view.scale = newScale;
+        applyView();
+      }
+      // Fit the given set of table keys into view; with no argument, fit everything.
+      function fit(subset) {
+        let keys =
+          subset && subset.size ? [...subset] : [...model.nodes.keys()];
+        keys = keys.filter((k) => nodeEls.has(k) && positions.has(k));
+        if (!keys.length) return;
+        let minX = Infinity,
+          minY = Infinity,
+          maxX = -Infinity,
+          maxY = -Infinity;
+        for (const k of keys) {
+          const r = rectOf(k);
+          minX = Math.min(minX, r.x);
+          minY = Math.min(minY, r.y);
+          maxX = Math.max(maxX, r.x + r.w);
+          maxY = Math.max(maxY, r.y + r.h);
+        }
+        const rect = diagram.getBoundingClientRect();
+        const w = Math.max(1, maxX - minX),
+          h = Math.max(1, maxY - minY);
+        const scale = Math.min(
+          (rect.width - 80) / w,
+          (rect.height - 80) / h,
+          1.2,
+        );
+        view.scale = Math.max(0.15, scale);
+        view.x = (rect.width - w * view.scale) / 2 - minX * view.scale;
+        view.y = (rect.height - h * view.scale) / 2 - minY * view.scale;
+        applyView();
+      }
+      // Fit the current selection if there is one, otherwise the whole diagram.
+      function fitSelectionOrAll() {
+        fit(selection.nodes && selection.nodes.size ? selection.nodes : null);
+      }
+
+      /* ---------- full pipeline ---------- */
+      function render() {
+        const sql = editor.value;
+        try {
+          const parsed = parseSQL(sql);
+          ensureExternals(parsed.nodes);
+          model = {
+            nodes: parsed.nodes,
+            warnings: parsed.warnings,
+            edges: buildEdges(parsed.nodes, compositeMode),
+          };
+        } catch (err) {
+          // show parse errors in the preview pane
+          showBanner(
+            "error",
+            "Could not parse the SQL",
+            err && err.message ? err.message : String(err),
+          );
+          setMsg(
+            "Parse error: " + (err && err.message ? err.message : String(err)),
+            true,
+          );
+          return;
+        }
+
+        buildNodes();
+        measure(); // needs content in DOM
+        const placedNew = layoutGrid();
+        positionNodes();
+        drawEdges();
+        clearSelection();
+
+        const nCount = model.nodes.size;
+        const tCount = [...model.nodes.values()].filter(
+          (n) => n.type === "table",
+        ).length;
+        const vCount = [...model.nodes.values()].filter(
+          (n) => n.type === "view",
+        ).length;
+        const mCount = [...model.nodes.values()].filter(
+          (n) => n.type === "matview",
+        ).length;
+        const fkCount = new Set(
+          model.edges.filter((e) => e.kind === "fk").map((e) => e.groupId),
+        ).size;
+        const mnCount = model.edges.filter((e) => e.kind === "mn").length;
+        const compCount = new Set(
+          model.edges
+            .filter((e) => e.kind === "fk" && e.composite)
+            .map((e) => e.groupId),
+        ).size;
+        let msg =
+          `Parsed ${tCount} table(s), ${vCount} view(s), ${mCount} materialized view(s); ` +
+          `${fkCount} FK relationship(s)` +
+          (compCount
+            ? ` (${compCount} composite, shown ${compositeMode})`
+            : "") +
+          (mnCount ? `, ${mnCount} M:N (junction) relationship(s)` : "") +
+          ".";
+        if (!nCount)
+          msg =
+            "No CREATE TABLE / VIEW / MATERIALIZED VIEW statements found yet.";
+        setMsg(msg, false);
+
+        // surface non-fatal parse problems (e.g. malformed statements) in the preview pane
+        if (model.warnings.length)
+          showBanner(
+            "warn",
+            "Some statements could not be fully parsed",
+            model.warnings.join("\n"),
+          );
+        else hideBanner();
+
+        // Auto-fit only on the first render; afterwards keep the user's zoom/pan and
+        // dragged layout while they edit. (placedNew is available for future tuning.)
+        void placedNew;
+        if (nCount && firstRender) fit();
+        firstRender = false;
+      }
+      let firstRender = true;
+
+      function showBanner(type, title, detail) {
+        const box = $("#diagramError");
+        box.className =
+          "diag-error " + (type === "error" ? "is-error" : "is-warn");
+        box.innerHTML = "";
+        const b = document.createElement("b");
+        b.textContent = "⚠ " + title;
+        box.appendChild(b);
+        if (detail) box.appendChild(document.createTextNode(detail));
+        box.hidden = false;
+      }
+      function hideBanner() {
+        $("#diagramError").hidden = true;
+      }
+
+      function setMsg(text, isErr) {
+        const box = $("#parseMsg");
+        box.textContent = text;
+        box.classList.toggle("err", !!isErr);
+      }
+
+      /* ============================================================
+   Editor + localStorage
+   ============================================================ */
+      const editor = $("#editor");
+      const LS_AUTO = "pgviz.autosave.v1";
+
+      const SAMPLE = `-- Sample schema — just start typing; the diagram updates automatically.
+
+CREATE TABLE users (
+  id         serial PRIMARY KEY,
+  email      varchar(255) UNIQUE NOT NULL,
+  full_name  text
+);
+
+-- 1:1  (FK column is the primary key -> unique)
+CREATE TABLE profiles (
+  user_id  integer PRIMARY KEY REFERENCES users(id),
+  bio      text,
+  avatar   text
+);
+
+-- N:1  (many posts belong to one user)
+CREATE TABLE posts (
+  id          serial PRIMARY KEY,
+  author_id   integer NOT NULL REFERENCES users(id),
+  title       text NOT NULL,
+  body        text,
+  created_at  timestamptz DEFAULT now()
+);
+
+CREATE TABLE tags (
+  id    serial PRIMARY KEY,
+  name  text UNIQUE NOT NULL
+);
+
+-- M:N  (junction table: composite PK of two FKs)
+CREATE TABLE post_tags (
+  post_id  integer NOT NULL REFERENCES posts(id),
+  tag_id   integer NOT NULL REFERENCES tags(id),
+  PRIMARY KEY (post_id, tag_id)
+);
+
+-- Composite (multi-column) primary key
+CREATE TABLE regions (
+  country_code  char(2),
+  region_code   varchar(10),
+  name          text,
+  PRIMARY KEY (country_code, region_code)
+);
+
+-- Composite FK -> regions. Toggle "Composite FK: Split/Merged" in the toolbar:
+-- Split draws one line per column pair; Merged draws a single line.
+CREATE TABLE stores (
+  id            serial PRIMARY KEY,
+  country_code  char(2) NOT NULL,
+  region_code   varchar(10) NOT NULL,
+  label         text,
+  FOREIGN KEY (country_code, region_code) REFERENCES regions (country_code, region_code)
+);
+
+-- View depends on users + posts
+CREATE VIEW active_authors AS
+  SELECT u.id, u.full_name
+  FROM users u
+  JOIN posts p ON p.author_id = u.id;
+
+-- Materialized view depends on posts
+CREATE MATERIALIZED VIEW post_counts AS
+  SELECT author_id, count(*) AS n
+  FROM posts
+  GROUP BY author_id;
+`;
+
+      // Persist to localStorage and re-render on every edit (debounced). No save button.
+      let inputTimer = null;
+      editor.addEventListener("input", () => {
+        clearTimeout(inputTimer);
+        inputTimer = setTimeout(() => {
+          try {
+            localStorage.setItem(LS_AUTO, editor.value);
+            flashSaved();
+          } catch (e) {}
+          render();
+        }, 250);
+      });
+      function flashSaved() {
+        const n = $("#autosaveNote");
+        if (!n) return;
+        n.textContent = "saved ✓";
+        setTimeout(() => {
+          n.textContent = "saved to this browser";
+        }, 900);
+      }
+      // Tab inserts two spaces (Ctrl/Cmd+Enter forces an immediate render)
+      editor.addEventListener("keydown", (ev) => {
+        if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+          ev.preventDefault();
+          render();
+        }
+        if (ev.key === "Tab") {
+          ev.preventDefault();
+          const s = editor.selectionStart,
+            e = editor.selectionEnd;
+          editor.value =
+            editor.value.slice(0, s) + "  " + editor.value.slice(e);
+          editor.selectionStart = editor.selectionEnd = s + 2;
+        }
+      });
+
+      /* ============================================================
+   Toolbar: zoom, composite FK, pane show/hide, splitter
+   ============================================================ */
+      $("#zoomIn").addEventListener("click", () => {
+        const r = diagram.getBoundingClientRect();
+        zoomAt(r.width / 2, r.height / 2, 1.15);
+      });
+      $("#zoomOut").addEventListener("click", () => {
+        const r = diagram.getBoundingClientRect();
+        zoomAt(r.width / 2, r.height / 2, 1 / 1.15);
+      });
+      $("#fit").addEventListener("click", fitSelectionOrAll);
+      $("#fkMode").addEventListener("click", () => {
+        compositeMode = compositeMode === "split" ? "merged" : "split";
+        $("#fkMode").textContent =
+          compositeMode === "split" ? "⋔ Split" : "⋔ Merged";
+        if (model.nodes && model.nodes.size) {
+          model.edges = buildEdges(model.nodes, compositeMode);
+          drawEdges();
+          clearSelection();
+        }
+      });
+
+      // Pane show/hide via icons on each pane header. Only one pane can be maximized;
+      // clicking a maximized pane's icon restores the split view.
+      let viewMode = "split"; // 'split' | 'query' | 'diagram'
+      function setMode(mode) {
+        viewMode = mode;
+        document.body.classList.remove(
+          "mode-split",
+          "mode-query",
+          "mode-diagram",
+        );
+        document.body.classList.add("mode-" + mode);
+        // query pane toggle: ◧ maximize, ▣ restore
+        const qp = $("#qpToggle"),
+          dp = $("#dpToggle");
+        qp.textContent = mode === "query" ? "▣" : "◧";
+        qp.title =
+          mode === "query" ? "Restore split view" : "Maximize query pane";
+        dp.textContent = mode === "diagram" ? "▣" : "◨";
+        dp.title =
+          mode === "diagram" ? "Restore split view" : "Maximize diagram pane";
+        requestAnimationFrame(() => {
+          if (model.nodes.size) fitSelectionOrAll();
+        });
+      }
+      $("#qpToggle").addEventListener("click", () =>
+        setMode(viewMode === "query" ? "split" : "query"),
+      );
+      $("#dpToggle").addEventListener("click", () =>
+        setMode(viewMode === "diagram" ? "split" : "diagram"),
+      );
+
+      // splitter drag
+      (function () {
+        const splitter = $("#splitter"),
+          qp = $("#queryPane"),
+          ws = $(".workspace");
+        splitter.addEventListener("pointerdown", (ev) => {
+          ev.preventDefault();
+          splitter.setPointerCapture(ev.pointerId);
+          const move = (e) => {
+            const rect = ws.getBoundingClientRect();
+            let pct = ((e.clientX - rect.left) / rect.width) * 100;
+            pct = Math.max(15, Math.min(85, pct));
+            qp.style.flex = `0 0 ${pct}%`;
+          };
+          const up = (e) => {
+            splitter.releasePointerCapture(ev.pointerId);
+            splitter.removeEventListener("pointermove", move);
+            splitter.removeEventListener("pointerup", up);
+            if (model.nodes.size) fitSelectionOrAll();
+          };
+          splitter.addEventListener("pointermove", move);
+          splitter.addEventListener("pointerup", up);
+        });
+      })();
+
+      window.addEventListener("resize", () => {
+        if (model.nodes.size) fitSelectionOrAll();
+      });
+
+      /* ============================================================
+   Boot
+   ============================================================ */
+      (function init() {
+        let start = "";
+        try {
+          start = localStorage.getItem(LS_AUTO) || "";
+        } catch (e) {}
+        editor.value = start || SAMPLE;
+        setMode("split");
+        render();
+      })();
+    </script>
+  </body>
+</html>
