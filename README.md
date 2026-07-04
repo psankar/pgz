@@ -1,6 +1,6 @@
 # pgz
 
-pgz (pronounced p-g-zee) is a simple tool to visualize PostgreSQL Schema. You can use this in combination with `pg_dump` to look the schema in a web browser and understand the relationship between tables. This is intentionally kept very light-weight. New features may not be implemented.
+pgz (pronounced p-g-zee) is a simple tool to visualize PostgreSQL Schema. You can use this in combination with `pg_dump` to look the schema in a web browser and understand the relationships between tables. This is intentionally kept very light-weight. New features may not be implemented.
 
 It is not perfect but it solves my needs well. Hopefully it is useful to you also.
 
